@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Users are created/updated automatically on first Entra ID sign-in.
+// `id` is the Entra object ID (oid claim), so grants survive email changes.
+model User {
+  id        String   @id
+  email     String   @unique
+  name      String?
+  lastLogin DateTime @default(now())
+  grants    PermissionGrant[]
+  posts     Post[]
+}
+
+model Section {
+  id          String    @id @default(cuid())
+  slug        String    @unique
+  name        String
+  description String?
+  sortOrder   Int       @default(0)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  posts       Post[]
+  links       ResourceLink[]
+  notionPages NotionPage[]
+  grants      PermissionGrant[]
+}
+
+enum Role {
+  SITE_ADMIN
+  SECTION_OWNER
+  SECTION_EDITOR
+}
+
+// sectionId is null only for SITE_ADMIN (global) grants.
+model PermissionGrant {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sectionId String?
+  section   Section? @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  role      Role
+  grantedBy String
+  grantedAt DateTime @default(now())
+
+  @@unique([userId, sectionId, role])
+  @@index([sectionId])
+}
+
+model Post {
+  id          String   @id @default(cuid())
+  sectionId   String
+  section     Section  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User     @relation(fields: [authorId], references: [id])
+  title       String
+  body        String
+  pinned      Boolean  @default(false)
+  publishedAt DateTime @default(now())
+
+  @@index([sectionId, publishedAt])
+}
+
+model ResourceLink {
+  id          String   @id @default(cuid())
+  sectionId   String
+  section     Section  @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  title       String
+  url         String
+  description String?
+  addedById   String
+  createdAt   DateTime @default(now())
+
+  @@index([sectionId])
+}
+
+// Phase 2: content sync fills renderedHtml via the Notion API worker.
+model NotionPage {
+  id           String    @id @default(cuid())
+  sectionId    String
+  section      Section   @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  notionPageId String    @unique
+  title        String
+  syncStatus   String    @default("pending")
+  renderedHtml String?
+  lastSyncedAt DateTime?
+  addedById    String
+  createdAt    DateTime  @default(now())
+
+  @@index([sectionId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  target    String
+  detail    String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
